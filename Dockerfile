@@ -1,10 +1,12 @@
 FROM php:8.3-apache
 
-# Install system dependencies
+# Install dependencies
 RUN apt-get update && apt-get install -y \
     git \
     unzip \
     libzip-dev \
+    nodejs \
+    npm \
     && docker-php-ext-install zip \
     && a2enmod rewrite \
     && rm -rf /var/lib/apt/lists/*
@@ -12,37 +14,37 @@ RUN apt-get update && apt-get install -y \
 # Install Composer
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
-# Set Apache document root ke folder public Laravel
-ENV APACHE_DOCUMENT_ROOT=/var/www/html/public
+WORKDIR /var/www/html
 
-RUN sed -ri -e 's!/var/www/html!${APACHE_DOCUMENT_ROOT}!g' \
-    /etc/apache2/sites-available/*.conf \
+# Copy Laravel project
+COPY . .
+
+# Set Apache document root to Laravel public directory
+RUN sed -ri 's!/var/www/html!/var/www/html/public!g' \
+    /etc/apache2/sites-available/000-default.conf \
     /etc/apache2/apache2.conf \
     /etc/apache2/conf-available/*.conf
 
-WORKDIR /var/www/html
-
-# Copy project
-COPY . .
+# Allow Laravel .htaccess
+RUN sed -ri '/<Directory \/var\/www\/>/,/<\/Directory>/ s/AllowOverride None/AllowOverride All/' \
+    /etc/apache2/apache2.conf
 
 # Install PHP dependencies
-RUN composer install --no-dev --optimize-autoloader --no-interaction
+RUN composer install \
+    --no-dev \
+    --optimize-autoloader \
+    --no-interaction
 
-# Install Node.js untuk build Vite
-RUN apt-get update && apt-get install -y nodejs npm \
-    && npm ci \
+# Install frontend dependencies and build Vite
+RUN npm ci \
     && npm run build \
-    && rm -rf node_modules \
-    && apt-get purge -y nodejs npm \
-    && apt-get autoremove -y \
-    && rm -rf /var/lib/apt/lists/*
+    && rm -rf node_modules
 
-# Laravel permissions
+# Laravel writable directories
 RUN chown -R www-data:www-data \
     storage \
     bootstrap/cache
 
-# Production environment
 ENV APP_ENV=production
 ENV APP_DEBUG=false
 
